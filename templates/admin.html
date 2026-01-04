@@ -1,0 +1,103 @@
+\
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Live Word Cloud — Admin</title>
+  <style>
+    :root { --bg:#0b1020; --card:#121a33; --text:#e8ecff; --muted:#b9c2ffcc; --line:#2a335a; --accent:#79ffe1; }
+    html,body { height:100%; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--text); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 28px 16px 48px; }
+    h1 { margin: 0 0 10px; font-size: 28px; }
+    p { margin: 6px 0; color: var(--muted); line-height: 1.45; }
+    .grid { display:grid; grid-template-columns: 1fr; gap: 14px; margin-top: 18px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+    label { display:block; font-size: 13px; color: var(--muted); margin: 10px 0 6px; }
+    input, textarea { width: 100%; box-sizing: border-box; background: #0e1530; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; outline: none; }
+    textarea { min-height: 84px; resize: vertical; }
+    .row { display:flex; gap: 10px; flex-wrap: wrap; }
+    .row > * { flex: 1 1 280px; }
+    button { background: var(--accent); color: #00110b; border: 0; border-radius: 12px; padding: 11px 14px; font-weight: 700; cursor:pointer; }
+    button:hover { filter: brightness(1.05); }
+    .sessions { margin-top: 14px; }
+    .session { display:flex; flex-direction: column; gap: 10px; }
+    .session-title { font-weight: 700; }
+    .meta { font-size: 12px; color: var(--muted); }
+    .actions { display:flex; flex-wrap:wrap; gap: 10px; }
+    .pill { display:inline-block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 999px; background: #0e1530; }
+    code { background:#0e1530; padding: 2px 6px; border-radius: 8px; border: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Live Word Cloud</h1>
+    <p>Create a session, show the lecturer view on your screen, and let students submit words via QR code.</p>
+    <p class="muted" style="margin-top:8px;">This build includes a <strong>teacher moderation queue</strong> (new words must be approved before they appear) and <strong>English stopword/profanity filtering</strong>.</p>
+    <p><strong>Important:</strong> For QR codes to work, open this admin page using your laptop's LAN/Wi‑Fi IP (e.g., <code>http://192.168.x.x:5000/admin</code>) instead of <code>localhost</code>.</p>
+
+    <div class="grid">
+      <div class="card">
+        <h2 style="margin:0 0 10px; font-size:18px;">Create a new session</h2>
+        <form method="post" action="{{ url_for('admin_create') }}">
+          <label for="question">Question / prompt (shown to students)</label>
+          <textarea id="question" name="question" placeholder="e.g., What is one word that describes today's topic?" required></textarea>
+
+          <div class="row">
+            <div>
+              <label for="join_code">Student access code (optional)</label>
+              <input id="join_code" name="join_code" placeholder="Leave blank to auto-generate a 6-digit code (recommended)" />
+              <p style="margin-top:6px; font-size:12px;">
+                Students must enter this code to submit (helps block strangers). You'll see the code on the lecturer screen.
+              </p>
+            </div>
+
+            <div>
+              <label for="base_url">Public base URL (optional)</label>
+              <input id="base_url" name="base_url" placeholder="Leave blank to use how you opened this page (recommended)" />
+              <p style="margin-top:6px; font-size:12px;">
+                Use this if you're hosting remotely (e.g., Render). Example: <code>https://your-app.onrender.com</code>
+              </p>
+            </div>
+
+            <div style="display:flex; align-items:flex-end;">
+              <button type="submit" style="width:100%;">Create & open lecturer view</button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div class="card sessions">
+        <h2 style="margin:0 0 10px; font-size:18px;">Existing sessions (in memory)</h2>
+        {% if sessions|length == 0 %}
+          <p>No active sessions yet.</p>
+        {% else %}
+          {% for s in sessions %}
+            <div class="card session" style="margin-top: 12px;">
+              <div class="session-title">{{ s.question }}</div>
+              <div class="meta">Session code: <code>{{ s.session_id }}</code> • Created: {{ (s.created_at)|int }} (unix time)</div>
+              <div class="actions">
+                <span class="pill"><a href="{{ url_for('view', sid=s.session_id, k=s.admin_key) }}">Open lecturer view</a></span>
+                <span class="pill"><a href="{{ url_for('join', sid=s.session_id) }}">Open student page</a></span>
+              </div>
+              <p style="margin-top:8px; font-size:12px;">
+                If you restart the server, sessions disappear (no database). Sessions also auto-expire after ~8 hours.
+              </p>
+            </div>
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+
+    <p style="margin-top:18px; font-size:12px; color: var(--muted);">
+      Tip: If your campus Wi‑Fi blocks device-to-device traffic, students may not reach your laptop. In that case, host this app on a reachable server or use a hotspot.
+    </p>
+    <p style="text-align:center; margin-top: 18px; font-size: 12px; color: var(--muted);">
+      Developed by Hanzhao Wang
+    </p>
+  </div>
+</body>
+</html>

@@ -1,0 +1,503 @@
+\
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Live Word Cloud — Lecturer View</title>
+  <style>
+    :root { --bg:#050816; --panel:#0b1020; --card:#121a33; --text:#e8ecff; --muted:#b9c2ffcc; --line:#2a335a; --accent:#79ffe1; }
+    html,body { height:100%; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--text); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .layout { height: 100%; display:grid; grid-template-columns: 380px 1fr; }
+    .sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 16px; overflow:auto; }
+    .main { position:relative; overflow:hidden; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    h1 { font-size: 18px; margin: 0 0 10px; line-height: 1.25; }
+    .muted { color: var(--muted); font-size: 13px; line-height: 1.45; }
+    .qr { width: 100%; max-width: 240px; border-radius: 12px; border: 1px solid var(--line); background: white; }
+    .btnrow { display:flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    button { flex: 1 1 auto; background: var(--accent); color: #00110b; border: 0; border-radius: 12px; padding: 10px 12px; font-weight: 800; cursor:pointer; }
+    button.secondary { background: #0e1530; color: var(--text); border: 1px solid var(--line); }
+    button:hover { filter: brightness(1.05); }
+    code { background:#0e1530; padding: 2px 6px; border-radius: 8px; border: 1px solid var(--line); }
+    .toplist { margin: 10px 0 0; padding-left: 18px; }
+    .toplist li { margin: 6px 0; }
+    #cloudWrap { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+    canvas { width: 100%; height: 100%; display:block; }
+    .status { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .badge { display:inline-block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: #0e1530; font-size: 12px; color: var(--muted); }
+    .line { border-top: 1px solid var(--line); margin: 12px 0; }
+    .pendingItem { display:flex; align-items:center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #0e1530; margin-top: 8px; }
+    .pendingWord { font-weight: 800; }
+    .pendingMeta { font-size: 12px; color: var(--muted); }
+    .miniBtns { display:flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    button.mini { flex: 0 0 auto; padding: 8px 10px; border-radius: 10px; font-weight: 800; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="card">
+        <h1>{{ question }}</h1>
+        <div class="muted">
+          Students scan the QR code or open the link to submit words.
+        </div>
+        <div class="line"></div>
+        <img class="qr" alt="QR code" src="{{ qr_data_uri }}" />
+        <div style="margin-top:10px;">
+          <div class="badge">Session code: <code>{{ sid }}</code></div>
+          <div style="height:6px;"></div>
+          <div class="badge">Student access code: <code id="studentCode">{{ join_code }}</code></div>
+        </div>
+        <p class="muted" style="margin-top:10px;">
+          Join link:
+          <br/>
+          <a id="joinLink" href="{{ join_url }}" target="_blank" rel="noreferrer">{{ join_url }}</a>
+        </p>
+
+        <div class="btnrow">
+          <button type="button" class="secondary" id="copyBtn">Copy link</button>
+          <button type="button" class="secondary" id="copyCodeBtn">Copy code</button>
+          <button type="button" class="secondary" id="fsBtn">Fullscreen</button>
+        </div>
+
+        <div class="btnrow">
+          <button type="button" id="resetBtn">Reset</button>
+          <button type="button" class="secondary" id="csvBtn">Export CSV</button>
+        </div>
+
+        <div class="btnrow">
+          <button type="button" class="secondary" id="closeBtn">Close session</button>
+        </div>
+
+        <div class="status" id="status">Connecting…</div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; align-items: baseline; justify-content: space-between; gap:10px;">
+          <div style="font-weight:800;">Top words</div>
+          <div class="badge">Total submissions: <span id="total">0</span></div>
+        </div>
+        <ol class="toplist" id="toplist"></ol>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; align-items: baseline; justify-content: space-between; gap:10px;">
+          <div style="font-weight:800;">Moderation queue</div>
+          <div class="badge">Pending: <span id="pendingTotal">0</span></div>
+        </div>
+        <div class="muted" style="margin-top:6px;">
+          New words appear here first. Approve a word to show it on the cloud. Rejected words are blocked for this session.
+        </div>
+        <div class="btnrow" style="margin-top:10px;">
+          <button type="button" class="secondary" id="approveAllBtn">Approve all</button>
+          <button type="button" class="secondary" id="rejectAllBtn">Reject all</button>
+        </div>
+        <div id="pendingList"></div>
+      </div>
+
+      <p class="muted" style="margin-top: 10px;">
+        Tip: If updates feel slow, check that your browser allows “mixed content” when using HTTPS + HTTP, or use the same scheme.
+      </p>
+    </aside>
+
+    <main class="main">
+      <div id="cloudWrap">
+        <canvas id="cloud"></canvas>
+      </div>
+    </main>
+  </div>
+
+  <div style="position: fixed; bottom: 10px; left: 10px; font-size: 12px; color: #b9c2ff99;">
+    Developed by Hanzhao Wang
+  </div>
+
+<script>
+  const SID = {{ sid|tojson }};
+  const ADMIN_KEY = {{ admin_key|tojson }};
+
+  const statusEl = document.getElementById('status');
+  const totalEl = document.getElementById('total');
+  const topListEl = document.getElementById('toplist');
+  const pendingTotalEl = document.getElementById('pendingTotal');
+  const pendingListEl = document.getElementById('pendingList');
+  const canvas = document.getElementById('cloud');
+  const wrap = document.getElementById('cloudWrap');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let latestCounts = {};
+  let latestTotal = 0;
+  let latestPending = [];
+  let latestPendingTotal = 0;
+  let drawPending = false;
+
+  function setStatus(text) { statusEl.textContent = text; }
+
+  function hashWord(word) {
+    // simple deterministic hash -> 0..1
+    let h = 2166136261;
+    for (let i = 0; i < word.length; i++) {
+      h ^= word.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    // unsigned
+    h >>>= 0;
+    return h / 4294967295;
+  }
+
+  function colorFor(word) {
+    const t = hashWord(word);
+    const hue = Math.floor(360 * t);
+    return `hsl(${hue} 70% 55%)`;
+  }
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = wrap.getBoundingClientRect();
+    const w = Math.max(320, Math.floor(rect.width));
+    const h = Math.max(240, Math.floor(rect.height));
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    scheduleDraw();
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+
+  function intersects(a, b) {
+    return !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
+  }
+
+  function computeFontSize(count, minC, maxC) {
+    // Log scale, capped.
+    const minSize = 16;
+    const maxSize = 92;
+    if (minC === maxC) return 56;
+    const lc = Math.log(count);
+    const lmin = Math.log(minC);
+    const lmax = Math.log(maxC);
+    const t = (lc - lmin) / (lmax - lmin);
+    return Math.floor(minSize + t * (maxSize - minSize));
+  }
+
+  function drawCloud(countsObj) {
+    const entries = Object.entries(countsObj);
+    const rect = canvas.getBoundingClientRect();
+
+    // background
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.fillStyle = '#050816';
+    ctx.fillRect(0, 0, rect.width, rect.height);
+
+    if (entries.length === 0) {
+      ctx.fillStyle = '#b9c2ffcc';
+      ctx.font = '24px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Waiting for responses…', rect.width / 2, rect.height / 2);
+      return;
+    }
+
+    // Sort & limit
+    entries.sort((a,b) => b[1] - a[1]);
+    const limited = entries.slice(0, 140);
+
+    const counts = limited.map(e => e[1]);
+    const maxC = Math.max(...counts);
+    const minC = Math.min(...counts);
+
+    const placed = [];
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+
+    for (const [word, count] of limited) {
+      const size = computeFontSize(count, minC, maxC);
+      ctx.font = `${size}px system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif`;
+
+      const metrics = ctx.measureText(word);
+      const w = metrics.width;
+      const h = size * 0.9;
+
+      let placedRect = null;
+
+      // Spiral search from center
+      const maxSteps = 900;
+      for (let i = 0; i < maxSteps; i++) {
+        const angle = i * 0.35;
+        const radius = 2 + i * 0.55;
+
+        const x = cx + radius * Math.cos(angle) - w / 2;
+        const y = cy + radius * Math.sin(angle) + h / 2;
+
+        const r = { x: x, y: y - h, w: w, h: h };
+
+        // Keep inside bounds
+        if (r.x < 6 || r.y < 6 || r.x + r.w > rect.width - 6 || r.y + r.h > rect.height - 6) {
+          continue;
+        }
+
+        let ok = true;
+        for (const pr of placed) {
+          if (intersects(r, pr)) { ok = false; break; }
+        }
+        if (!ok) continue;
+
+        placedRect = r;
+        break;
+      }
+
+      if (placedRect) {
+        ctx.fillStyle = colorFor(word);
+        ctx.fillText(word, placedRect.x, placedRect.y + placedRect.h);
+        placed.push(placedRect);
+      }
+    }
+  }
+
+  function updateTopList(countsObj) {
+    const entries = Object.entries(countsObj);
+    entries.sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const top = entries.slice(0, 12);
+
+    topListEl.innerHTML = '';
+    for (const [word, count] of top) {
+      const li = document.createElement('li');
+      li.textContent = `${word} — ${count}`;
+      topListEl.appendChild(li);
+    }
+  }
+
+  function scheduleDraw() {
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(() => {
+      drawPending = false;
+      drawCloud(latestCounts);
+      updateTopList(latestCounts);
+      totalEl.textContent = String(latestTotal);
+      updatePendingList(latestPending);
+      pendingTotalEl.textContent = String(latestPendingTotal);
+    });
+  }
+
+  function applyState(payload) {
+    latestCounts = payload.counts || {};
+    latestTotal = payload.total_submissions || 0;
+    latestPending = payload.pending || [];
+    latestPendingTotal = payload.pending_total || 0;
+    scheduleDraw();
+  }
+
+  function postModeration(path, bodyObj) {
+    return fetch(`${path}?k=${encodeURIComponent(ADMIN_KEY)}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(bodyObj || {})
+    });
+  }
+
+  function updatePendingList(pendingItems) {
+    const items = Array.isArray(pendingItems) ? pendingItems : [];
+    pendingListEl.innerHTML = '';
+
+    if (items.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.style.marginTop = '10px';
+      p.textContent = 'No pending words.';
+      pendingListEl.appendChild(p);
+      return;
+    }
+
+    for (const it of items) {
+      const w = it.word;
+      const c = it.count;
+
+      const row = document.createElement('div');
+      row.className = 'pendingItem';
+
+      const left = document.createElement('div');
+      const wEl = document.createElement('div');
+      wEl.className = 'pendingWord';
+      wEl.textContent = String(w);
+      const meta = document.createElement('div');
+      meta.className = 'pendingMeta';
+      meta.textContent = `Pending submissions: ${c}`;
+      left.appendChild(wEl);
+      left.appendChild(meta);
+
+      const btns = document.createElement('div');
+      btns.className = 'miniBtns';
+
+      const aBtn = document.createElement('button');
+      aBtn.type = 'button';
+      aBtn.className = 'mini';
+      aBtn.textContent = 'Approve';
+      aBtn.addEventListener('click', async () => {
+        try {
+          const res = await postModeration(`{{ url_for('api_moderation_approve', sid=sid) }}`, {word: w});
+          if (!res.ok) throw new Error('approve failed');
+        } catch (err) {
+          setStatus('Approve failed.');
+        }
+      });
+
+      const rBtn = document.createElement('button');
+      rBtn.type = 'button';
+      rBtn.className = 'secondary mini';
+      rBtn.textContent = 'Reject';
+      rBtn.addEventListener('click', async () => {
+        if (!confirm(`Reject and block "${w}" for this session?`)) return;
+        try {
+          const res = await postModeration(`{{ url_for('api_moderation_reject', sid=sid) }}`, {word: w});
+          if (!res.ok) throw new Error('reject failed');
+        } catch (err) {
+          setStatus('Reject failed.');
+        }
+      });
+
+      btns.appendChild(aBtn);
+      btns.appendChild(rBtn);
+
+      row.appendChild(left);
+      row.appendChild(btns);
+      pendingListEl.appendChild(row);
+    }
+  }
+
+  // SSE connection
+  const streamUrl = `{{ url_for("stream", sid=sid) }}?k=${encodeURIComponent(ADMIN_KEY)}`;
+  let es = null;
+  function connect() {
+    setStatus('Connecting…');
+    es = new EventSource(streamUrl);
+
+    es.addEventListener('state', (e) => {
+      try {
+        const payload = JSON.parse(e.data);
+        applyState(payload);
+        setStatus('Live (connected)');
+      } catch (err) {
+        setStatus('Connected, but could not parse data.');
+      }
+    });
+
+    es.addEventListener('update', (e) => {
+      try {
+        const payload = JSON.parse(e.data);
+        applyState(payload);
+        setStatus('Live (connected)');
+      } catch (err) {
+        // ignore parse errors
+      }
+    });
+
+    es.onerror = () => {
+      setStatus('Disconnected — retrying…');
+      try { es.close(); } catch {}
+      setTimeout(connect, 1200);
+    };
+  }
+
+  // Buttons
+  document.getElementById('copyBtn').addEventListener('click', async () => {
+    const url = {{ join_url|tojson }};
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus('Join link copied.');
+    } catch (err) {
+      prompt('Copy this link:', url);
+    }
+  });
+
+  document.getElementById('copyCodeBtn').addEventListener('click', async () => {
+    const code = {{ join_code|tojson }};
+    try {
+      await navigator.clipboard.writeText(code);
+      setStatus('Student code copied.');
+    } catch (err) {
+      prompt('Copy this code:', code);
+    }
+  });
+
+  document.getElementById('fsBtn').addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch (err) {}
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', async () => {
+    if (!confirm('Reset all responses for this session?')) return;
+    try {
+      const res = await fetch(`{{ url_for("api_reset", sid=sid) }}?k=${encodeURIComponent(ADMIN_KEY)}`, { method: 'POST' });
+      if (!res.ok) throw new Error('reset failed');
+      setStatus('Reset done.');
+    } catch (err) {
+      setStatus('Reset failed.');
+    }
+  });
+
+  document.getElementById('closeBtn').addEventListener('click', async () => {
+    if (!confirm('Close this session? (Students will no longer be able to submit)')) return;
+    try {
+      const res = await fetch(`{{ url_for("api_close", sid=sid) }}?k=${encodeURIComponent(ADMIN_KEY)}`, { method: 'POST' });
+      if (!res.ok) throw new Error('close failed');
+      window.location.href = '{{ url_for("admin") }}';
+    } catch (err) {
+      setStatus('Close failed.');
+    }
+  });
+
+  document.getElementById('csvBtn').addEventListener('click', () => {
+    const rows = [['word','count']];
+    for (const [w,c] of Object.entries(latestCounts)) rows.push([w, String(c)]);
+    rows.sort((a,b) => (b[1]-a[1]) || a[0].localeCompare(b[0]));
+    const csv = rows.map(r => r.map(x => `"${String(x).replaceAll('"','""')}"`).join(',')).join('\n');
+
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `wordcloud_${SID}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+
+  document.getElementById('approveAllBtn').addEventListener('click', async () => {
+    if (!confirm('Approve ALL pending words?')) return;
+    try {
+      const res = await postModeration(`{{ url_for('api_moderation_approve_all', sid=sid) }}`, {});
+      if (!res.ok) throw new Error('approve all failed');
+    } catch (err) {
+      setStatus('Approve all failed.');
+    }
+  });
+
+  document.getElementById('rejectAllBtn').addEventListener('click', async () => {
+    if (!confirm('Reject and block ALL pending words for this session?')) return;
+    try {
+      const res = await postModeration(`{{ url_for('api_moderation_reject_all', sid=sid) }}`, {});
+      if (!res.ok) throw new Error('reject all failed');
+    } catch (err) {
+      setStatus('Reject all failed.');
+    }
+  });
+
+  // Init
+  resizeCanvas();
+  connect();
+</script>
+</body>
+</html>

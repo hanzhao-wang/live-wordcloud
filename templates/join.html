@@ -1,0 +1,118 @@
+\
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Submit a word</title>
+  <style>
+    :root { --bg:#0b1020; --card:#121a33; --text:#e8ecff; --muted:#b9c2ffcc; --line:#2a335a; --accent:#79ffe1; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width: 560px; margin: 0 auto; padding: 22px 14px 40px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    p { margin: 6px 0; color: var(--muted); line-height: 1.45; }
+    input { width: 100%; box-sizing: border-box; background: #0e1530; color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; outline: none; font-size: 16px; }
+    button { width:100%; margin-top: 12px; background: var(--accent); color: #00110b; border: 0; border-radius: 12px; padding: 12px 14px; font-weight: 800; font-size: 16px; cursor:pointer; }
+    button:hover { filter: brightness(1.05); }
+    .msg { margin-top: 10px; font-size: 13px; }
+    .ok { color: #79ffe1; }
+    .err { color: #ff8a8a; }
+    code { background:#0e1530; padding: 2px 6px; border-radius: 8px; border: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>{{ question }}</h1>
+      <p>Submit <strong>one word</strong> (or a short phrase). Your answer will appear on the lecturer’s screen <strong>after teacher approval</strong>.</p>
+
+      <form id="f">
+        {% if code_required %}
+        <input id="code" name="code" autocomplete="off" maxlength="12" placeholder="Class code (shown by lecturer)" required />
+        {% endif %}
+        <input id="word" name="word" autocomplete="off" maxlength="40" placeholder="Type your word…" required />
+        <button type="submit">Send</button>
+      </form>
+
+      <div id="msg" class="msg"></div>
+
+      <p style="margin-top: 14px; font-size: 12px;">
+        Session code: <code>{{ sid }}</code>
+      </p>
+
+      {% if course_code %}
+      <p style="margin-top: 10px; font-size: 12px;">
+        Thank you for attending <code>{{ course_code }}</code>.
+      </p>
+      {% endif %}
+    </div>
+
+    <p style="text-align:center; margin-top: 14px; font-size: 12px; color: var(--muted);">
+      Developed by Hanzhao Wang
+    </p>
+  </div>
+
+<script>
+  const form = document.getElementById('f');
+  const input = document.getElementById('word');
+  const codeInput = document.getElementById('code');
+  const CODE_REQUIRED = {{ code_required|tojson }};
+  const msg = document.getElementById('msg');
+
+  // Remember code for this session so students don't retype every time
+  const STORAGE_KEY = 'wc_code_' + {{ sid|tojson }};
+  if (codeInput) {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) codeInput.value = saved;
+  }
+
+  // Put cursor in the right box
+  if (codeInput && !codeInput.value) {
+    codeInput.focus();
+  } else {
+    input.focus();
+  }
+
+  function setMsg(text, ok) {
+    msg.textContent = text;
+    msg.className = 'msg ' + (ok ? 'ok' : 'err');
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const word = input.value;
+    const code = codeInput ? codeInput.value : '';
+    if (CODE_REQUIRED && !code.trim()) {
+      setMsg('Please enter the class code shown by your lecturer.', false);
+      if (codeInput) codeInput.focus();
+      return;
+    }
+    if (!word.trim()) return;
+
+    try {
+      const res = await fetch('{{ url_for("api_submit", sid=sid) }}', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({word, code})
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setMsg(data.error || 'Could not send. Please try again.', false);
+        return;
+      }
+      if (data.queued) {
+        setMsg('Sent! Waiting for teacher approval…', true);
+      } else {
+        setMsg('Sent! You can submit again if you want.', true);
+      }
+      if (codeInput) localStorage.setItem(STORAGE_KEY, code.trim());
+      input.value = '';
+      input.focus();
+    } catch (err) {
+      setMsg('Network error. Please reconnect to Wi‑Fi and try again.', false);
+    }
+  });
+</script>
+</body>
+</html>
